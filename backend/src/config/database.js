@@ -5,9 +5,14 @@
 
 const Database = require('better-sqlite3');
 const path = require('path');
+const fs = require('fs');
 
 // Get database path from environment or use default
 const dbPath = process.env.DB_PATH || path.join(__dirname, '../../database.sqlite');
+
+// better-sqlite3 refuses to create the file if its directory is missing, so
+// ensure the parent exists first -- a freshly mounted volume starts empty.
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
 // Initialize database connection
 const db = new Database(dbPath);

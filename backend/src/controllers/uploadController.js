@@ -5,13 +5,7 @@
 
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
-
-// Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, '../../uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
+const { uploadsDir } = require('../config/storage');
 
 // Configure multer storage
 const storage = multer.diskStorage({
