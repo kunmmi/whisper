@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # `npm install`, not `npm ci`: frontend/ has no committed lockfile.
+      # Worth adding one -- it would make these builds reproducible.
+      - run: npm install --no-audit --no-fund
+
+      - run: npm run build
+
+      # Guards the regression where a missing postcss.config.js left the
+      # @tailwind directives uncompiled: the bundle still built, but shipped
+      # ~2 kB of raw directives instead of ~50 kB of compiled CSS.
+      - name: Assert Tailwind actually compiled
+        run: |
+          css=$(find dist/assets -name '*.css' | head -1)
+          if [ -z "$css" ]; then
+            echo "::error::no CSS bundle emitted"
+            exit 1
+          fi
+          if grep -q '@tailwind' "$css"; then
+            echo "::error::$css contains uncompiled @tailwind directives"
+            exit 1
+          fi
+          size=$(wc -c < "$css")
+          echo "CSS bundle: $css ($size bytes)"
+          if [ "$size" -lt 20000 ]; then
+            echo "::error::CSS bundle is only $size bytes; Tailwind likely did not run"
+            exit 1
+          fi
+
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+
+      - name: Syntax check
+        run: find src -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      # Guards the regression where SQLite's naive UTC timestamps were sent
+      # to the browser unmarked and parsed as local time.
+      - name: Timestamps are serialised as ISO-8601 UTC
+        run: |
+          node -e "
+            const assert = require('assert');
+            const { toISO } = require('./src/utils/time');
+            assert.strictEqual(toISO('2026-09-04 13:34:15'), '2026-09-04T13:34:15Z');
+            assert.strictEqual(toISO('2026-09-04 13:34:15.250'), '2026-09-04T13:34:15.250Z');
+            // idempotent: already-ISO values pass through untouched
+            assert.strictEqual(toISO('2026-09-04T13:32:37.476Z'), '2026-09-04T13:32:37.476Z');
+            assert.strictEqual(toISO(null), null);
+            assert.strictEqual(toISO(undefined), undefined);
+            assert.strictEqual(toISO(new Date('2026-09-04T13:34:15Z')), '2026-09-04T13:34:15.000Z');
+            console.log('ok');
+          "
