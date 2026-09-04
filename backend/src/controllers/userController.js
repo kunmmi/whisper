@@ -5,6 +5,7 @@
 
 const User = require('../models/User');
 const { isUserOnline, getOnlineUsers } = require('../config/socket');
+const { toISO } = require('../utils/time');
 
 /**
  * Search users by username
@@ -148,7 +149,7 @@ function updateProfilePicture(req, res) {
         username: updatedUser.username,
         email: updatedUser.email,
         profile_picture_url: updatedUser.profile_picture_url,
-        created_at: updatedUser.created_at
+        created_at: toISO(updatedUser.created_at)
       }
     });
   } catch (error) {

@@ -6,6 +6,7 @@
 const Chat = require('../models/Chat');
 const Message = require('../models/Message');
 const User = require('../models/User');
+const { toISO } = require('../utils/time');
 
 /**
  * Create a private chat between two users
@@ -48,7 +49,7 @@ function createPrivateChat(req, res) {
           id: chat.id,
           is_group: chat.is_group === 1,
           name: chat.name,
-          created_at: chat.created_at,
+          created_at: toISO(chat.created_at),
           other_participant: otherParticipant,
           last_message: lastMessage,
           members: members.map(m => ({
@@ -78,7 +79,7 @@ function createPrivateChat(req, res) {
         id: chat.id,
         is_group: false,
         name: null,
-        created_at: chat.created_at,
+        created_at: toISO(chat.created_at),
         other_participant: otherParticipant,
         last_message: null,
         members: members.map(m => ({
@@ -125,7 +126,7 @@ function getUserChats(req, res) {
         id: chat.id,
         is_group: chat.is_group === 1,
         name: chat.name,
-        created_at: chat.created_at,
+        created_at: toISO(chat.created_at),
         other_participant: otherParticipant,
         last_message: lastMessage,
         unread_count: unreadCount,
@@ -207,7 +208,7 @@ function createGroup(req, res) {
         id: chat.id,
         is_group: true,
         name: chat.name,
-        created_at: chat.created_at,
+        created_at: toISO(chat.created_at),
         members: members.map(m => ({
           id: m.user_id,
           username: m.username,
