@@ -4,6 +4,7 @@
  */
 
 const db = require('../config/database');
+const { toISO } = require('../utils/time');
 
 /**
  * Create a new message
@@ -74,7 +75,7 @@ function findMessageById(messageId) {
     },
     content: msg.content,
     reply_to_message_id: msg.reply_to_message_id,
-    timestamp: msg.timestamp
+    timestamp: toISO(msg.timestamp)
   };
   
   // Add media information if present
@@ -135,7 +136,7 @@ function getMessagesByChatId(chatId, limit = 50, offset = 0) {
         profile_picture_url: msg.sender_profile_picture_url
       },
       content: msg.content,
-      timestamp: msg.timestamp
+      timestamp: toISO(msg.timestamp)
     };
     
     // Add media information if present
@@ -187,7 +188,7 @@ function getLastMessage(chatId) {
   return {
     id: msg.id,
     content: msg.content,
-    timestamp: msg.timestamp,
+    timestamp: toISO(msg.timestamp),
     sender_username: msg.sender_username
   };
 }

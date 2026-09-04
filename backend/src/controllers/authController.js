@@ -6,6 +6,7 @@
 const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const { generateToken } = require('../config/jwt');
+const { toISO } = require('../utils/time');
 
 /**
  * Register a new user
@@ -43,7 +44,7 @@ async function register(req, res) {
         username: user.username,
         email: user.email,
         profile_picture_url: user.profile_picture_url,
-        created_at: user.created_at
+        created_at: toISO(user.created_at)
       },
       token
     });
@@ -102,7 +103,7 @@ async function login(req, res) {
         username: user.username,
         email: user.email,
         profile_picture_url: user.profile_picture_url || null,
-        created_at: user.created_at
+        created_at: toISO(user.created_at)
       },
       token
     });
@@ -129,7 +130,7 @@ function getMe(req, res) {
         username: user.username,
         email: user.email,
         profile_picture_url: user.profile_picture_url,
-        created_at: user.created_at
+        created_at: toISO(user.created_at)
       }
     });
   } catch (error) {
