@@ -11,7 +11,7 @@ const cors = require('cors');
 const path = require('path');
 const multer = require('multer');
 const { connect } = require('./config/database');
-const { uploadsDir } = require('./config/storage');
+const { ensureBucket } = require('./config/storage');
 const { initDatabase } = require('./models/initDb');
 
 // Initialize Express app
@@ -41,8 +41,7 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve static files from uploads directory (a volume mount in production)
-app.use('/uploads', express.static(uploadsDir));
+// Media is served from object storage, not from this process.
 
 // Import routes
 const authRoutes = require('./routes/authRoutes');
@@ -126,6 +125,7 @@ async function start() {
   try {
     await connect();
     await initDatabase();
+    await ensureBucket();
   } catch (error) {
     console.error('Failed to start: could not initialise the database.');
     console.error(error.message);

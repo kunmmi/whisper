@@ -1,9 +1,19 @@
+# Render blueprint for the backend.
+#
+# No disk is declared and none is needed: the database is hosted Postgres and
+# uploaded media goes to object storage. That is what allows this to run on a
+# free instance.
+#
+# Note: a free instance sleeps after ~15 minutes idle, so the first request
+# after a quiet period takes roughly a minute to answer.
 services:
   - type: web
     name: whisper-backend
     env: node
-    buildCommand: npm install
+    rootDir: backend
+    buildCommand: npm ci
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
@@ -11,6 +21,18 @@ services:
         value: 3000
       - key: JWT_SECRET
         generateValue: true
+      # URL of the deployed frontend -- CORS and Socket.IO both reject
+      # anything else, so the app looks broken until this matches.
       - key: FRONTEND_URL
         sync: false
-
+      # Postgres connection string. Use the pooler host, not the direct
+      # connection: the direct host is IPv6-only on newer Supabase projects.
+      - key: DATABASE_URL
+        sync: false
+      # Supabase project URL and service_role key, for media storage.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: media

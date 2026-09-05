@@ -1,68 +1,95 @@
 # Deploying whisper
 
-Two services from one repo: `backend` and `frontend`. Each is deployed with its own **Root Directory** setting — do not deploy the repo root, it holds no application code.
+Three free accounts, no card required: **Supabase** (database + media), **Render** (backend), **Vercel** (frontend).
 
-Deploy the backend first; the frontend needs its URL.
+Nothing is written to the server's disk, so the backend needs no persistent volume — that is what makes a free instance viable.
 
-## 1. Backend
+Do these in order; each step needs a URL from the one before.
 
-Create a service from the repo with **Root Directory** = `backend`.
+## 1. Supabase — database and media
 
-### Attach a volume first
+Create a project at [supabase.com](https://supabase.com). Set a database password and keep it.
 
-The database and uploaded media are files on disk, and a container's filesystem is wiped on every redeploy. Without a volume, **every account, message and upload is destroyed each time you deploy.**
+Collect three values:
 
-Add a volume with mount path `/data` before the first deploy.
+- **Connect** (top of the project) → **Session pooler** → the connection string. Replace `[YOUR-PASSWORD]` with your database password.
+- **Project Settings → API** → the project URL.
+- Same page → the **`service_role`** key. Not the `anon` key — uploads are server-side. Treat it like a password.
 
-### Variables
+> **Use a pooler string, not "Direct connection".** The direct host is IPv6-only on newer projects and simply will not resolve from most networks.
+>
+> **If it fails with `ECONNRESET`, change the port to `6543`.** Many ISPs block 5432 outbound.
+
+You do not need to create any tables or storage buckets. The server does that on first boot.
+
+## 2. Render — backend
+
+New **Web Service** from your GitHub repo, with **Root Directory** set to `backend`.
+
+Environment variables:
 
 ```
-PORT=3000
 NODE_ENV=production
-JWT_SECRET=<see below>
-DB_PATH=/data/database.sqlite
-UPLOAD_DIR=/data/uploads
-FRONTEND_URL=<set in step 3>
+PORT=3000
+JWT_SECRET=<generate, see below>
+DATABASE_URL=<from step 1>
+SUPABASE_URL=<from step 1>
+SUPABASE_SERVICE_KEY=<from step 1>
+SUPABASE_BUCKET=media
 ```
-
-Generate the secret:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Both storage paths are created on boot if missing, so an empty volume is fine.
-
-Note the backend's URL once it deploys.
-
-## 2. Frontend
-
-Create a second service from the same repo with **Root Directory** = `frontend`.
+Leave `FRONTEND_URL` for step 4. Deploy, then check the logs — a healthy start prints:
 
 ```
-VITE_API_URL=<backend URL>/api
-VITE_SOCKET_URL=<backend URL>
+Database connected successfully
+Database tables initialized successfully
+Storage bucket "media" ready
+Server is running on port 3000
 ```
 
-These are read at **build** time, not runtime — changing them later requires a rebuild, not just a restart.
+If the database or bucket is misconfigured the process exits instead of starting. That is deliberate: a server that boots and fails every request is harder to diagnose than one that refuses to boot.
 
-The service builds with `npm run build` and serves `dist/` through `server.js`, a small Express static server that also handles client-side routing.
+Copy the service URL.
 
-## 3. Point the backend back at the frontend
+## 3. Vercel — frontend
 
-Return to the backend and set `FRONTEND_URL` to the frontend's URL.
+New project from the same repo, **Root Directory** `frontend`. It detects Vite automatically.
 
-This is not optional. It is the allowed origin for both CORS and Socket.IO, and until it matches, the browser rejects every API call and the socket never connects — the app loads but nothing works.
+```
+VITE_API_URL=<render url>/api
+VITE_SOCKET_URL=<render url>
+```
 
-## Verifying
+Note `/api` on the first and not the second. These are read at **build** time, so changing them later needs a redeploy, not a restart.
 
-- `GET <backend URL>/health` returns 200
-- Register an account, then reload — if it persists, the volume is working
-- Send a message from two browsers to confirm the socket is connected
-- Upload an image, then **redeploy the backend** and check the image still loads. This is the real test of the volume; the failure it catches is silent until users lose data.
+Copy the resulting URL.
 
-## Other platforms
+## 4. Connect them
 
-`backend/render.yaml` describes the backend for Render. It does not declare a disk — add one and set `DB_PATH` and `UPLOAD_DIR` to it, or you have the same data-loss problem.
+Back on Render, add:
 
-Any static host can serve the frontend, as long as it builds from `frontend/` and rewrites unknown routes to `index.html`.
+```
+FRONTEND_URL=<vercel url>
+```
+
+Not optional. It is the allowed origin for both CORS and Socket.IO — until it matches, the site loads but every login and message fails.
+
+## 5. Check it
+
+- Register an account, send a message
+- Open a second browser, confirm messages arrive live
+- Upload an image, then **redeploy the backend** and reload. The image must survive. This is the test that catches storage being misconfigured, and its failure mode is silent until users lose data.
+
+## The one real catch
+
+**A free Render instance sleeps after ~15 minutes of inactivity.** The first request afterwards takes roughly a minute while it wakes, and until then the site looks broken to a visitor. Sockets drop when it sleeps, too.
+
+That is the honest cost of free hosting for an always-on chat app. Options, in increasing order of effort: accept it; pay Render's ~$7/month for an always-on instance; or move the backend to a provider with a more generous idle policy. Nothing in the code needs to change either way.
+
+## Alternatives
+
+`backend/render.yaml` is a Render blueprint if you would rather deploy from that. Any static host works for the frontend as long as it builds from `frontend/` and rewrites unknown routes to `index.html` — `frontend/netlify.toml` and `frontend/vercel.json` already do.
