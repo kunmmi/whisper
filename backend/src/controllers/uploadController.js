@@ -1,24 +1,19 @@
 /**
  * Upload controller
- * Handles file uploads (images, videos, files, audio)
+ * Handles file uploads (images, videos, audio) to object storage.
+ *
+ * multer buffers each file in memory rather than writing it to disk, and the
+ * buffer is then streamed to Supabase Storage. The response carries an
+ * absolute URL; the frontend already distinguishes those from the old
+ * relative /uploads paths, so stored messages keep working either way.
  */
 
 const multer = require('multer');
 const path = require('path');
-const { uploadsDir } = require('../config/storage');
+const { uploadFile } = require('../config/storage');
 
-// Configure multer storage
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    // Generate unique filename: timestamp-random-originalname
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    cb(null, `image-${uniqueSuffix}${ext}`);
-  }
-});
+// Files are held in memory only for as long as it takes to forward them on.
+const memoryStorage = multer.memoryStorage();
 
 // File filter - only allow images
 const fileFilter = (req, file, cb) => {
@@ -33,26 +28,12 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-// Configure multer
 const upload = multer({
-  storage: storage,
+  storage: memoryStorage,
   limits: {
     fileSize: 5 * 1024 * 1024 // 5MB limit
   },
   fileFilter: fileFilter
-});
-
-// Audio storage configuration
-const audioStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    // Generate unique filename: timestamp-random-originalname
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    cb(null, `audio-${uniqueSuffix}${ext}`);
-  }
 });
 
 // Audio file filter
@@ -70,26 +51,12 @@ const audioFileFilter = (req, file, cb) => {
   }
 };
 
-// Audio upload middleware
 const uploadAudio = multer({
-  storage: audioStorage,
+  storage: memoryStorage,
   limits: {
     fileSize: 10 * 1024 * 1024 // 10MB limit for audio
   },
   fileFilter: audioFileFilter
-});
-
-// Video storage configuration
-const videoStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    // Generate unique filename: timestamp-random-originalname
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    cb(null, `video-${uniqueSuffix}${ext}`);
-  }
 });
 
 // Video file filter
@@ -107,9 +74,8 @@ const videoFileFilter = (req, file, cb) => {
   }
 };
 
-// Video upload middleware
 const uploadVideo = multer({
-  storage: videoStorage,
+  storage: memoryStorage,
   limits: {
     fileSize: 50 * 1024 * 1024 // 50MB limit for videos
   },
@@ -117,76 +83,47 @@ const uploadVideo = multer({
 });
 
 /**
- * Upload an image
- * POST /api/upload/image
+ * Build a collision-resistant object name, preserving the extension so the
+ * browser and Supabase both see a sensible type.
+ * @param {string} prefix - 'image' | 'video' | 'audio'
+ * @param {string} originalname
  */
-function uploadImage(req, res) {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' });
-    }
-
-    // Return the URL to access the image
-    const imageUrl = `/uploads/${req.file.filename}`;
-    
-    res.status(200).json({
-      message: 'Image uploaded successfully',
-      url: imageUrl,
-      filename: req.file.filename
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    res.status(500).json({ error: 'Failed to upload image' });
-  }
+function objectName(prefix, originalname) {
+  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+  const ext = path.extname(originalname || '') || '';
+  return `${prefix}-${uniqueSuffix}${ext}`;
 }
 
 /**
- * Upload a video file
- * POST /api/upload/video
+ * Shared handler: push the buffered file to storage and return its URL.
+ * @param {string} prefix - object name prefix
+ * @param {string} label - human label used in messages
  */
-function uploadVideoFile(req, res) {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No video file uploaded' });
-    }
+function makeUploadHandler(prefix, label) {
+  return async function handler(req, res) {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: `No ${label} file uploaded` });
+      }
 
-    // Return the URL to access the video file
-    const videoUrl = `/uploads/${req.file.filename}`;
-    
-    res.status(200).json({
-      message: 'Video uploaded successfully',
-      url: videoUrl,
-      filename: req.file.filename
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    res.status(500).json({ error: 'Failed to upload video' });
-  }
+      const filename = objectName(prefix, req.file.originalname);
+      const url = await uploadFile(req.file.buffer, filename, req.file.mimetype);
+
+      res.status(200).json({
+        message: `${label.charAt(0).toUpperCase() + label.slice(1)} uploaded successfully`,
+        url,
+        filename
+      });
+    } catch (error) {
+      console.error(`Upload error (${label}):`, error.message);
+      res.status(500).json({ error: `Failed to upload ${label}` });
+    }
+  };
 }
 
-/**
- * Upload an audio file
- * POST /api/upload/audio
- */
-function uploadAudioFile(req, res) {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No audio file uploaded' });
-    }
-
-    // Return the URL to access the audio file
-    const audioUrl = `/uploads/${req.file.filename}`;
-    
-    res.status(200).json({
-      message: 'Audio uploaded successfully',
-      url: audioUrl,
-      filename: req.file.filename
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    res.status(500).json({ error: 'Failed to upload audio' });
-  }
-}
+const uploadImage = makeUploadHandler('image', 'image');
+const uploadVideoFile = makeUploadHandler('video', 'video');
+const uploadAudioFile = makeUploadHandler('audio', 'audio');
 
 module.exports = {
   uploadImage,

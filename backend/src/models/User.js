@@ -3,34 +3,30 @@
  * Handles all database operations related to users
  */
 
-const db = require('../config/database');
+const { query } = require('../config/database');
+
+// Postgres unique_violation
+const UNIQUE_VIOLATION = '23505';
 
 /**
  * Create a new user
  * @param {string} username - Unique username
  * @param {string} email - Unique email
  * @param {string} passwordHash - Hashed password
- * @returns {Object} Created user object (without password_hash)
+ * @returns {Promise<Object>} Created user object (without password_hash)
  */
-function createUser(username, email, passwordHash) {
+async function createUser(username, email, passwordHash) {
   try {
-    const stmt = db.prepare(`
-      INSERT INTO users (username, email, password_hash, profile_picture_url)
-      VALUES (?, ?, ?, ?)
-    `);
-    
-    const result = stmt.run(username, email, passwordHash, null);
-    
-    // Return user without password_hash
-    return {
-      id: result.lastInsertRowid,
-      username,
-      email,
-      profile_picture_url: null,
-      created_at: new Date().toISOString()
-    };
+    const { rows } = await query(
+      `INSERT INTO users (username, email, password_hash, profile_picture_url)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, username, email, profile_picture_url, created_at`,
+      [username, email, passwordHash, null]
+    );
+
+    return rows[0];
   } catch (error) {
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    if (error.code === UNIQUE_VIOLATION) {
       throw new Error('Username or email already exists');
     }
     throw error;
@@ -40,106 +36,110 @@ function createUser(username, email, passwordHash) {
 /**
  * Find user by email
  * @param {string} email - User email
- * @returns {Object|null} User object or null if not found
+ * @returns {Promise<Object|null>} User object or null if not found
  */
-function findByEmail(email) {
-  const stmt = db.prepare('SELECT * FROM users WHERE email = ?');
-  return stmt.get(email) || null;
+async function findByEmail(email) {
+  const { rows } = await query('SELECT * FROM users WHERE email = $1', [email]);
+  return rows[0] || null;
 }
 
 /**
  * Find user by username
  * @param {string} username - Username
- * @returns {Object|null} User object or null if not found
+ * @returns {Promise<Object|null>} User object or null if not found
  */
-function findByUsername(username) {
-  const stmt = db.prepare('SELECT * FROM users WHERE username = ?');
-  return stmt.get(username) || null;
+async function findByUsername(username) {
+  const { rows } = await query('SELECT * FROM users WHERE username = $1', [username]);
+  return rows[0] || null;
 }
 
 /**
  * Find user by ID
  * @param {number} id - User ID
- * @returns {Object|null} User object (without password_hash) or null if not found
+ * @returns {Promise<Object|null>} User object (without password_hash) or null
  */
-function findById(id) {
-  const stmt = db.prepare('SELECT id, username, email, profile_picture_url, created_at FROM users WHERE id = ?');
-  return stmt.get(id) || null;
+async function findById(id) {
+  const { rows } = await query(
+    'SELECT id, username, email, profile_picture_url, created_at FROM users WHERE id = $1',
+    [id]
+  );
+  return rows[0] || null;
 }
 
 /**
  * Find user by email or username
  * Used for login when user can login with either email or username
  * @param {string} identifier - Email or username
- * @returns {Object|null} User object or null if not found
+ * @returns {Promise<Object|null>} User object or null if not found
  */
-function findByEmailOrUsername(identifier) {
-  const stmt = db.prepare('SELECT id, username, email, password_hash, profile_picture_url, created_at FROM users WHERE email = ? OR username = ?');
-  return stmt.get(identifier, identifier) || null;
+async function findByEmailOrUsername(identifier) {
+  const { rows } = await query(
+    `SELECT id, username, email, password_hash, profile_picture_url, created_at
+     FROM users WHERE email = $1 OR username = $1`,
+    [identifier]
+  );
+  return rows[0] || null;
 }
 
 /**
  * Check if email exists
  * @param {string} email - Email to check
- * @returns {boolean} True if email exists
+ * @returns {Promise<boolean>} True if email exists
  */
-function emailExists(email) {
-  const stmt = db.prepare('SELECT 1 FROM users WHERE email = ? LIMIT 1');
-  return !!stmt.get(email);
+async function emailExists(email) {
+  const { rows } = await query('SELECT 1 FROM users WHERE email = $1 LIMIT 1', [email]);
+  return rows.length > 0;
 }
 
 /**
  * Check if username exists
  * @param {string} username - Username to check
- * @returns {boolean} True if username exists
+ * @returns {Promise<boolean>} True if username exists
  */
-function usernameExists(username) {
-  const stmt = db.prepare('SELECT 1 FROM users WHERE username = ? LIMIT 1');
-  return !!stmt.get(username);
+async function usernameExists(username) {
+  const { rows } = await query('SELECT 1 FROM users WHERE username = $1 LIMIT 1', [username]);
+  return rows.length > 0;
 }
 
 /**
  * Search users by username (partial match)
  * Excludes the current user from results
+ *
+ * ILIKE, not LIKE: SQLite's LIKE is case-insensitive for ASCII, Postgres's is
+ * not, so a plain port would silently stop matching "Bob" when typing "bob".
+ *
  * @param {string} searchTerm - Partial username to search for
  * @param {number} currentUserId - ID of current user to exclude
  * @param {number} limit - Maximum number of results (default: 20)
- * @returns {Array} Array of user objects with id and username only
+ * @returns {Promise<Array>} Array of matching users
  */
-function searchUsers(searchTerm, currentUserId, limit = 20) {
-  const stmt = db.prepare(`
-    SELECT id, username, profile_picture_url
-    FROM users 
-    WHERE username LIKE ? 
-      AND id != ?
-    LIMIT ?
-  `);
-  
-  // Use LIKE with wildcards for partial matching
-  const searchPattern = `%${searchTerm}%`;
-  return stmt.all(searchPattern, currentUserId, limit);
+async function searchUsers(searchTerm, currentUserId, limit = 20) {
+  const { rows } = await query(
+    `SELECT id, username, profile_picture_url
+     FROM users
+     WHERE username ILIKE $1
+       AND id != $2
+     LIMIT $3`,
+    [`%${searchTerm}%`, currentUserId, limit]
+  );
+  return rows;
 }
 
 /**
  * Update user profile picture
  * @param {number} userId - User ID
  * @param {string} profilePictureUrl - URL to profile picture
- * @returns {Object|null} Updated user object or null if not found
+ * @returns {Promise<Object|null>} Updated user object or null if not found
  */
-function updateProfilePicture(userId, profilePictureUrl) {
-  const stmt = db.prepare(`
-    UPDATE users 
-    SET profile_picture_url = ?
-    WHERE id = ?
-  `);
-  
-  const result = stmt.run(profilePictureUrl, userId);
-  
-  if (result.changes === 0) {
-    return null;
-  }
-  
-  return findById(userId);
+async function updateProfilePicture(userId, profilePictureUrl) {
+  const { rows } = await query(
+    `UPDATE users
+     SET profile_picture_url = $1
+     WHERE id = $2
+     RETURNING id, username, email, profile_picture_url, created_at`,
+    [profilePictureUrl, userId]
+  );
+  return rows[0] || null;
 }
 
 module.exports = {
@@ -153,4 +153,3 @@ module.exports = {
   searchUsers,
   updateProfilePicture
 };
-

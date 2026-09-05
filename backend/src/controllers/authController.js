@@ -17,12 +17,12 @@ async function register(req, res) {
     const { email, username, password } = req.body;
 
     // Check if email already exists
-    if (User.emailExists(email)) {
+    if (await User.emailExists(email)) {
       return res.status(400).json({ error: 'Email already exists' });
     }
 
     // Check if username already exists
-    if (User.usernameExists(username)) {
+    if (await User.usernameExists(username)) {
       return res.status(400).json({ error: 'Username already exists' });
     }
 
@@ -31,7 +31,7 @@ async function register(req, res) {
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
     // Create user
-    const user = User.createUser(username, email, passwordHash);
+    const user = await User.createUser(username, email, passwordHash);
 
     // Generate JWT token
     const token = generateToken(user);
@@ -70,7 +70,7 @@ async function login(req, res) {
     }
 
     // Find user by email or username
-    const user = User.findByEmailOrUsername(identifier);
+    const user = await User.findByEmailOrUsername(identifier);
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid email/username or password' });
@@ -119,7 +119,7 @@ async function login(req, res) {
  * GET /api/auth/me
  * Requires authentication middleware
  */
-function getMe(req, res) {
+async function getMe(req, res) {
   try {
     // User is attached to req by auth middleware
     const user = req.user;

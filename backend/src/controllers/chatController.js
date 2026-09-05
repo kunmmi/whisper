@@ -13,7 +13,7 @@ const { toISO } = require('../utils/time');
  * POST /api/chats/private
  * If chat already exists, returns existing chat
  */
-function createPrivateChat(req, res) {
+async function createPrivateChat(req, res) {
   try {
     const { username } = req.body;
     const currentUserId = req.user.id;
@@ -24,7 +24,7 @@ function createPrivateChat(req, res) {
     }
 
     // Find the other user
-    const otherUser = User.findByUsername(username.trim());
+    const otherUser = await User.findByUsername(username.trim());
 
     if (!otherUser) {
       return res.status(404).json({ error: 'User not found' });
@@ -36,13 +36,13 @@ function createPrivateChat(req, res) {
     }
 
     // Check if private chat already exists
-    let chat = Chat.findPrivateChatBetweenUsers(currentUserId, otherUser.id);
+    let chat = await Chat.findPrivateChatBetweenUsers(currentUserId, otherUser.id);
 
     if (chat) {
       // Return existing chat with members info
-      const members = Chat.getChatMembers(chat.id);
-      const otherParticipant = Chat.getOtherParticipant(chat.id, currentUserId);
-      const lastMessage = Message.getLastMessage(chat.id);
+      const members = await Chat.getChatMembers(chat.id);
+      const otherParticipant = await Chat.getOtherParticipant(chat.id, currentUserId);
+      const lastMessage = await Message.getLastMessage(chat.id);
 
       return res.json({
         chat: {
@@ -64,15 +64,15 @@ function createPrivateChat(req, res) {
     }
 
     // Create new private chat
-    chat = Chat.createChat(false, null);
+    chat = await Chat.createChat(false, null);
 
     // Add both users as members
-    Chat.addMember(chat.id, currentUserId, 'member');
-    Chat.addMember(chat.id, otherUser.id, 'member');
+    await Chat.addMember(chat.id, currentUserId, 'member');
+    await Chat.addMember(chat.id, otherUser.id, 'member');
 
     // Get members info
-    const members = Chat.getChatMembers(chat.id);
-    const otherParticipant = Chat.getOtherParticipant(chat.id, currentUserId);
+    const members = await Chat.getChatMembers(chat.id);
+    const otherParticipant = await Chat.getOtherParticipant(chat.id, currentUserId);
 
     res.status(201).json({
       chat: {
@@ -101,26 +101,27 @@ function createPrivateChat(req, res) {
  * GET /api/chats
  * Returns chats with metadata (last message, other participant, etc.)
  */
-function getUserChats(req, res) {
+async function getUserChats(req, res) {
   try {
     const currentUserId = req.user.id;
 
     // Get all chats for user
-    const chats = Chat.getUserChats(currentUserId);
+    const chats = await Chat.getUserChats(currentUserId);
 
-    // Enrich each chat with metadata
-    const enrichedChats = chats.map(chat => {
-      const members = Chat.getChatMembers(chat.id);
-      const lastMessage = Message.getLastMessage(chat.id);
+    // Enrich each chat with metadata. Each chat needs several queries, so the
+    // chats are enriched concurrently rather than one after another.
+    const enrichedChats = await Promise.all(chats.map(async (chat) => {
+      const members = await Chat.getChatMembers(chat.id);
+      const lastMessage = await Message.getLastMessage(chat.id);
       
       // For private chats, get other participant
       let otherParticipant = null;
       if (chat.is_group === 0) {
-        otherParticipant = Chat.getOtherParticipant(chat.id, currentUserId);
+        otherParticipant = await Chat.getOtherParticipant(chat.id, currentUserId);
       }
 
       // Get unread message count
-      const unreadCount = Message.getUnreadCount(chat.id, currentUserId);
+      const unreadCount = await Message.getUnreadCount(chat.id, currentUserId);
 
       return {
         id: chat.id,
@@ -137,7 +138,7 @@ function getUserChats(req, res) {
           profile_picture_url: m.profile_picture_url
         }))
       };
-    });
+    }));
 
     res.json({
       chats: enrichedChats,
@@ -154,7 +155,7 @@ function getUserChats(req, res) {
  * POST /api/chats/group
  * Creator automatically becomes admin
  */
-function createGroup(req, res) {
+async function createGroup(req, res) {
   try {
     const { name, usernames } = req.body;
     const currentUserId = req.user.id;
@@ -178,21 +179,21 @@ function createGroup(req, res) {
     }
 
     // Create group chat
-    const chat = Chat.createChat(true, name.trim());
+    const chat = await Chat.createChat(true, name.trim());
 
     // Add creator as admin
-    Chat.addMember(chat.id, currentUserId, 'admin');
+    await Chat.addMember(chat.id, currentUserId, 'admin');
 
     // Add other users as members
     const addedUsers = [];
     const notFoundUsers = [];
 
     for (const username of usernames) {
-      const user = User.findByUsername(username.trim());
+      const user = await User.findByUsername(username.trim());
       if (user) {
         // Check if user is already added (avoid duplicates)
-        if (!Chat.isUserMember(chat.id, user.id)) {
-          Chat.addMember(chat.id, user.id, 'member');
+        if (!await Chat.isUserMember(chat.id, user.id)) {
+          await Chat.addMember(chat.id, user.id, 'member');
           addedUsers.push(user.username);
         }
       } else {
@@ -201,7 +202,7 @@ function createGroup(req, res) {
     }
 
     // Get members info
-    const members = Chat.getChatMembers(chat.id);
+    const members = await Chat.getChatMembers(chat.id);
 
     res.status(201).json({
       chat: {
@@ -231,7 +232,7 @@ function createGroup(req, res) {
  * POST /api/chats/:chatId/add-user
  * Admin only
  */
-function addUserToGroup(req, res) {
+async function addUserToGroup(req, res) {
   try {
     const { chatId } = req.params;
     const { username } = req.body;
@@ -243,7 +244,7 @@ function addUserToGroup(req, res) {
     }
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
@@ -255,33 +256,33 @@ function addUserToGroup(req, res) {
     }
 
     // Check if user is admin
-    if (!Chat.isUserAdmin(chatId, currentUserId)) {
+    if (!await Chat.isUserAdmin(chatId, currentUserId)) {
       return res.status(403).json({ error: 'Only admins can add users to the group' });
     }
 
     // Check group size limit
-    const memberCount = Chat.getMemberCount(chatId);
+    const memberCount = await Chat.getMemberCount(chatId);
     if (memberCount >= 50) {
       return res.status(400).json({ error: 'Group has reached maximum size (50 members)' });
     }
 
     // Find user to add
-    const userToAdd = User.findByUsername(username.trim());
+    const userToAdd = await User.findByUsername(username.trim());
 
     if (!userToAdd) {
       return res.status(404).json({ error: 'User not found' });
     }
 
     // Check if user is already a member
-    if (Chat.isUserMember(chatId, userToAdd.id)) {
+    if (await Chat.isUserMember(chatId, userToAdd.id)) {
       return res.status(400).json({ error: 'User is already a member of this group' });
     }
 
     // Add user to group
-    Chat.addMember(chatId, userToAdd.id, 'member');
+    await Chat.addMember(chatId, userToAdd.id, 'member');
 
     // Get updated members
-    const members = Chat.getChatMembers(chatId);
+    const members = await Chat.getChatMembers(chatId);
 
     res.json({
       message: 'User added to group successfully',
@@ -302,7 +303,7 @@ function addUserToGroup(req, res) {
  * POST /api/chats/:chatId/remove-user
  * Admin only (cannot remove last admin)
  */
-function removeUserFromGroup(req, res) {
+async function removeUserFromGroup(req, res) {
   try {
     const { chatId } = req.params;
     const { username } = req.body;
@@ -314,7 +315,7 @@ function removeUserFromGroup(req, res) {
     }
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
@@ -326,33 +327,33 @@ function removeUserFromGroup(req, res) {
     }
 
     // Check if user is admin
-    if (!Chat.isUserAdmin(chatId, currentUserId)) {
+    if (!await Chat.isUserAdmin(chatId, currentUserId)) {
       return res.status(403).json({ error: 'Only admins can remove users from the group' });
     }
 
     // Find user to remove
-    const userToRemove = User.findByUsername(username.trim());
+    const userToRemove = await User.findByUsername(username.trim());
 
     if (!userToRemove) {
       return res.status(404).json({ error: 'User not found' });
     }
 
     // Check if user is a member
-    if (!Chat.isUserMember(chatId, userToRemove.id)) {
+    if (!await Chat.isUserMember(chatId, userToRemove.id)) {
       return res.status(400).json({ error: 'User is not a member of this group' });
     }
 
     // Check if user to remove is admin
-    if (Chat.isUserAdmin(chatId, userToRemove.id)) {
+    if (await Chat.isUserAdmin(chatId, userToRemove.id)) {
       // Check if this is the last admin
-      const adminCount = Chat.getAdminCount(chatId);
+      const adminCount = await Chat.getAdminCount(chatId);
       if (adminCount <= 1) {
         return res.status(400).json({ error: 'Cannot remove the last admin from the group' });
       }
     }
 
     // Remove user from group
-    Chat.removeMember(chatId, userToRemove.id);
+    await Chat.removeMember(chatId, userToRemove.id);
 
     res.json({
       message: 'User removed from group successfully',
@@ -372,13 +373,13 @@ function removeUserFromGroup(req, res) {
  * POST /api/chats/:chatId/leave
  * Any member can leave (but not if last admin)
  */
-function leaveGroup(req, res) {
+async function leaveGroup(req, res) {
   try {
     const { chatId } = req.params;
     const currentUserId = req.user.id;
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
@@ -390,21 +391,21 @@ function leaveGroup(req, res) {
     }
 
     // Check if user is a member
-    if (!Chat.isUserMember(chatId, currentUserId)) {
+    if (!await Chat.isUserMember(chatId, currentUserId)) {
       return res.status(403).json({ error: 'You are not a member of this group' });
     }
 
     // Check if user is admin
-    if (Chat.isUserAdmin(chatId, currentUserId)) {
+    if (await Chat.isUserAdmin(chatId, currentUserId)) {
       // Check if this is the last admin
-      const adminCount = Chat.getAdminCount(chatId);
+      const adminCount = await Chat.getAdminCount(chatId);
       if (adminCount <= 1) {
         return res.status(400).json({ error: 'Cannot leave group as the last admin. Remove all members or transfer admin first.' });
       }
     }
 
     // Remove user from group
-    Chat.removeMember(chatId, currentUserId);
+    await Chat.removeMember(chatId, currentUserId);
 
     res.json({
       message: 'Left group successfully'
@@ -420,7 +421,7 @@ function leaveGroup(req, res) {
  * PUT /api/chats/:chatId/rename
  * Admin only
  */
-function renameGroup(req, res) {
+async function renameGroup(req, res) {
   try {
     const { chatId } = req.params;
     const { name } = req.body;
@@ -436,7 +437,7 @@ function renameGroup(req, res) {
     }
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
@@ -448,15 +449,15 @@ function renameGroup(req, res) {
     }
 
     // Check if user is admin
-    if (!Chat.isUserAdmin(chatId, currentUserId)) {
+    if (!await Chat.isUserAdmin(chatId, currentUserId)) {
       return res.status(403).json({ error: 'Only admins can rename the group' });
     }
 
     // Update group name
-    Chat.updateGroupName(chatId, name.trim());
+    await Chat.updateGroupName(chatId, name.trim());
 
     // Get updated chat
-    const updatedChat = Chat.findChatById(chatId);
+    const updatedChat = await Chat.findChatById(chatId);
 
     res.json({
       message: 'Group renamed successfully',
@@ -477,34 +478,34 @@ function renameGroup(req, res) {
  * For private chats: removes user from chat (effectively deletes it for them)
  * For group chats: removes user from group (same as leave, but called delete)
  */
-function deleteChat(req, res) {
+async function deleteChat(req, res) {
   try {
     const { chatId } = req.params;
     const currentUserId = req.user.id;
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
 
     // Check if user is a member
-    if (!Chat.isUserMember(chatId, currentUserId)) {
+    if (!await Chat.isUserMember(chatId, currentUserId)) {
       return res.status(403).json({ error: 'You are not a member of this chat' });
     }
 
     // For group chats, check if user is admin
-    if (chat.is_group === 1 && Chat.isUserAdmin(chatId, currentUserId)) {
+    if (chat.is_group === 1 && await Chat.isUserAdmin(chatId, currentUserId)) {
       // Check if this is the last admin
-      const adminCount = Chat.getAdminCount(chatId);
+      const adminCount = await Chat.getAdminCount(chatId);
       if (adminCount <= 1) {
         return res.status(400).json({ error: 'Cannot delete group as the last admin. Remove all members first.' });
       }
     }
 
     // Remove user from chat
-    Chat.removeMember(chatId, currentUserId);
+    await Chat.removeMember(chatId, currentUserId);
 
     res.json({
       message: 'Chat deleted successfully'

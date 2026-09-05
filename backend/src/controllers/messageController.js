@@ -10,7 +10,7 @@ const Chat = require('../models/Chat');
  * Send a message to a chat
  * POST /api/messages/:chatId
  */
-function sendMessage(req, res) {
+async function sendMessage(req, res) {
   try {
     const { chatId } = req.params;
     const { content, reply_to_message_id, media_url, media_type } = req.body;
@@ -31,21 +31,21 @@ function sendMessage(req, res) {
     }
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
 
     // Check if user is a member of the chat
-    if (!Chat.isUserMember(chatId, senderId)) {
+    if (!await Chat.isUserMember(chatId, senderId)) {
       return res.status(403).json({ error: 'You are not a member of this chat' });
     }
 
     // Validate reply_to_message_id if provided
     let replyToMessageId = null;
     if (reply_to_message_id) {
-      const replyMessage = Message.findMessageById(reply_to_message_id);
+      const replyMessage = await Message.findMessageById(reply_to_message_id);
       if (!replyMessage) {
         return res.status(404).json({ error: 'Reply message not found' });
       }
@@ -57,7 +57,7 @@ function sendMessage(req, res) {
     }
 
     // Create message
-    const message = Message.createMessage(
+    const message = await Message.createMessage(
       chatId, 
       senderId, 
       content ? content.trim() : '', 
@@ -68,12 +68,12 @@ function sendMessage(req, res) {
 
     // Get sender info
     const User = require('../models/User');
-    const sender = User.findById(senderId);
+    const sender = await User.findById(senderId);
 
     // Get reply info if this is a reply
     let replyTo = null;
     if (replyToMessageId) {
-      const replyMessage = Message.findMessageById(replyToMessageId);
+      const replyMessage = await Message.findMessageById(replyToMessageId);
       if (replyMessage) {
         replyTo = {
           id: replyMessage.id,
@@ -121,7 +121,7 @@ function sendMessage(req, res) {
  * Get messages for a chat with pagination
  * GET /api/messages/:chatId
  */
-function getMessages(req, res) {
+async function getMessages(req, res) {
   try {
     const { chatId } = req.params;
     const limit = parseInt(req.query.limit) || 50;
@@ -129,22 +129,22 @@ function getMessages(req, res) {
     const userId = req.user.id;
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
 
     // Check if user is a member of the chat
-    if (!Chat.isUserMember(chatId, userId)) {
+    if (!await Chat.isUserMember(chatId, userId)) {
       return res.status(403).json({ error: 'You are not a member of this chat' });
     }
 
     // Get messages
-    const messages = Message.getMessagesByChatId(chatId, limit, offset);
+    const messages = await Message.getMessagesByChatId(chatId, limit, offset);
 
     // Mark messages as read when user views them
-    Message.markAsRead(chatId, userId);
+    await Message.markAsRead(chatId, userId);
 
     res.json({
       messages,
@@ -162,25 +162,25 @@ function getMessages(req, res) {
  * Mark messages as read for a chat
  * POST /api/messages/:chatId/read
  */
-function markAsRead(req, res) {
+async function markAsRead(req, res) {
   try {
     const { chatId } = req.params;
     const userId = req.user.id;
 
     // Check if chat exists
-    const chat = Chat.findChatById(chatId);
+    const chat = await Chat.findChatById(chatId);
 
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found' });
     }
 
     // Check if user is a member of the chat
-    if (!Chat.isUserMember(chatId, userId)) {
+    if (!await Chat.isUserMember(chatId, userId)) {
       return res.status(403).json({ error: 'You are not a member of this chat' });
     }
 
     // Mark messages as read
-    const readStatus = Message.markAsRead(chatId, userId);
+    const readStatus = await Message.markAsRead(chatId, userId);
 
     res.json({
       message: 'Messages marked as read',
