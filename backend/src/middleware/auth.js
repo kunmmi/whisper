@@ -10,7 +10,7 @@ const User = require('../models/User');
  * Middleware to authenticate JWT token
  * Extracts token from Authorization header, verifies it, and attaches user to req.user
  */
-function authenticateToken(req, res, next) {
+async function authenticateToken(req, res, next) {
   // Get token from Authorization header
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1]; // Format: "Bearer TOKEN"
@@ -27,7 +27,7 @@ function authenticateToken(req, res, next) {
   }
 
   // Get user from database
-  const user = User.findById(decoded.id);
+  const user = await User.findById(decoded.id);
 
   if (!user) {
     return res.status(403).json({ error: 'User not found' });

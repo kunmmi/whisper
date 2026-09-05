@@ -12,7 +12,7 @@ const { toISO } = require('../utils/time');
  * GET /api/users/search?username=
  * Protected route - requires authentication
  */
-function searchUsers(req, res) {
+async function searchUsers(req, res) {
   try {
     const { username } = req.query;
     const currentUserId = req.user.id; // From auth middleware
@@ -23,7 +23,7 @@ function searchUsers(req, res) {
     }
 
     // Search users (excludes current user)
-    const results = User.searchUsers(username.trim(), currentUserId, 20);
+    const results = await User.searchUsers(username.trim(), currentUserId, 20);
 
     res.json({
       users: results,
@@ -39,7 +39,7 @@ function searchUsers(req, res) {
  * Get online status for a single user
  * GET /api/users/online-status/:userId
  */
-function getOnlineStatus(req, res) {
+async function getOnlineStatus(req, res) {
   try {
     const { userId } = req.params;
     const userIdInt = parseInt(userId);
@@ -49,7 +49,7 @@ function getOnlineStatus(req, res) {
     }
 
     // Check if user exists
-    const user = User.findById(userIdInt);
+    const user = await User.findById(userIdInt);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -71,7 +71,7 @@ function getOnlineStatus(req, res) {
  * Get online status for multiple users
  * GET /api/users/online-status?userIds=1,2,3
  */
-function getOnlineStatuses(req, res) {
+async function getOnlineStatuses(req, res) {
   try {
     const { userIds } = req.query;
 
@@ -86,8 +86,10 @@ function getOnlineStatuses(req, res) {
     console.log('Online users:', onlineUsersArray);
     console.log('Requested user IDs:', userIdArray);
 
-    const statuses = userIdArray.map(userId => {
-      const user = User.findById(userId);
+    // Issued concurrently: against a remote database these are network round
+    // trips, so awaiting them one at a time would scale with the chat count.
+    const statuses = await Promise.all(userIdArray.map(async (userId) => {
+      const user = await User.findById(userId);
       const isOnline = onlineUsersSet.has(userId);
       console.log(`User ${userId} (${user?.username}): ${isOnline ? 'ONLINE' : 'OFFLINE'}`);
       return {
@@ -95,7 +97,7 @@ function getOnlineStatuses(req, res) {
         username: user ? user.username : null,
         isOnline
       };
-    });
+    }));
 
     res.json({
       statuses,
@@ -112,7 +114,7 @@ function getOnlineStatuses(req, res) {
  * PUT /api/users/profile-picture
  * Body: { profile_picture_url: "https://..." }
  */
-function updateProfilePicture(req, res) {
+async function updateProfilePicture(req, res) {
   try {
     const { profile_picture_url } = req.body;
     const userId = req.user.id;
@@ -134,7 +136,7 @@ function updateProfilePicture(req, res) {
     }
 
     // Update profile picture
-    const updatedUser = User.updateProfilePicture(userId, pictureUrl);
+    const updatedUser = await User.updateProfilePicture(userId, pictureUrl);
 
     if (!updatedUser) {
       return res.status(404).json({ error: 'User not found' });

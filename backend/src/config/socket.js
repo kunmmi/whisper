@@ -17,7 +17,7 @@ const onlineUsers = new Set(); // userId -> online status
  * Initialize Socket.IO with event handlers
  * @param {Server} io - Socket.IO server instance
  */
-function initializeSocket(io) {
+async function initializeSocket(io) {
   // Socket authentication middleware
   io.use((socket, next) => {
     try {
@@ -65,7 +65,7 @@ function initializeSocket(io) {
         }
 
         // Verify chat exists
-        const chat = Chat.findChatById(chatId);
+        const chat = await Chat.findChatById(chatId);
 
         if (!chat) {
           socket.emit('error', { error: 'Chat not found' });
@@ -73,7 +73,7 @@ function initializeSocket(io) {
         }
 
         // Verify user is a member of the chat
-        if (!Chat.isUserMember(chatId, socket.userId)) {
+        if (!await Chat.isUserMember(chatId, socket.userId)) {
           socket.emit('error', { error: 'You are not a member of this chat' });
           return;
         }
@@ -118,7 +118,7 @@ function initializeSocket(io) {
         }
 
         // Verify chat exists
-        const chat = Chat.findChatById(chatId);
+        const chat = await Chat.findChatById(chatId);
 
         if (!chat) {
           socket.emit('error', { error: 'Chat not found' });
@@ -126,7 +126,7 @@ function initializeSocket(io) {
         }
 
         // Verify user is a member of the chat
-        if (!Chat.isUserMember(chatId, socket.userId)) {
+        if (!await Chat.isUserMember(chatId, socket.userId)) {
           socket.emit('error', { error: 'You are not a member of this chat' });
           return;
         }
@@ -134,7 +134,7 @@ function initializeSocket(io) {
         // Validate reply_to_message_id if provided
         let replyToMessageId = null;
         if (reply_to_message_id) {
-          const replyMessage = Message.findMessageById(reply_to_message_id);
+          const replyMessage = await Message.findMessageById(reply_to_message_id);
           if (!replyMessage) {
             socket.emit('error', { error: 'Reply message not found' });
             return;
@@ -148,7 +148,7 @@ function initializeSocket(io) {
         }
 
         // Save message to database
-        const message = Message.createMessage(
+        const message = await Message.createMessage(
           chatId, 
           socket.userId, 
           content ? content.trim() : '', 
@@ -158,12 +158,12 @@ function initializeSocket(io) {
         );
 
         // Get sender info
-        const sender = User.findById(socket.userId);
+        const sender = await User.findById(socket.userId);
 
         // Get reply info if this is a reply
         let replyTo = null;
         if (replyToMessageId) {
-          const replyMessage = Message.findMessageById(replyToMessageId);
+          const replyMessage = await Message.findMessageById(replyToMessageId);
           if (replyMessage) {
             replyTo = {
               id: replyMessage.id,
@@ -215,7 +215,7 @@ function initializeSocket(io) {
     });
 
     // Handle typing_start event
-    socket.on('typing_start', (data) => {
+    socket.on('typing_start', async (data) => {
       try {
         const { chatId } = data;
 
@@ -224,7 +224,7 @@ function initializeSocket(io) {
         }
 
         // Verify user is a member of the chat
-        if (!Chat.isUserMember(chatId, socket.userId)) {
+        if (!await Chat.isUserMember(chatId, socket.userId)) {
           return;
         }
 
@@ -242,7 +242,7 @@ function initializeSocket(io) {
     });
 
     // Handle typing_stop event
-    socket.on('typing_stop', (data) => {
+    socket.on('typing_stop', async (data) => {
       try {
         const { chatId } = data;
 
@@ -251,7 +251,7 @@ function initializeSocket(io) {
         }
 
         // Verify user is a member of the chat
-        if (!Chat.isUserMember(chatId, socket.userId)) {
+        if (!await Chat.isUserMember(chatId, socket.userId)) {
           return;
         }
 
@@ -300,7 +300,7 @@ function initializeSocket(io) {
  * @param {number} userId - User ID
  * @returns {boolean} True if user is online
  */
-function isUserOnline(userId) {
+async function isUserOnline(userId) {
   return onlineUsers.has(userId);
 }
 
@@ -308,7 +308,7 @@ function isUserOnline(userId) {
  * Get all online user IDs
  * @returns {Array} Array of online user IDs
  */
-function getOnlineUsers() {
+async function getOnlineUsers() {
   return Array.from(onlineUsers);
 }
 

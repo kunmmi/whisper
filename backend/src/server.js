@@ -10,12 +10,9 @@ const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
 const multer = require('multer');
-const db = require('./config/database');
+const { connect } = require('./config/database');
 const { uploadsDir } = require('./config/storage');
 const { initDatabase } = require('./models/initDb');
-
-// Initialize database tables
-initDatabase();
 
 // Initialize Express app
 const app = express();
@@ -122,10 +119,25 @@ app.use((err, req, res, next) => {
 const { initializeSocket } = require('./config/socket');
 initializeSocket(io);
 
-// Start server
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server is running on port ${PORT}`);
-  console.log(`Frontend URL: ${FRONTEND_URL}`);
-  console.log(`Socket.IO server initialized`);
-});
+// Start server only once the database is reachable and migrated. Failing here
+// is deliberate: booting with a bad DATABASE_URL would leave a server that
+// accepts requests and errors on every one of them.
+async function start() {
+  try {
+    await connect();
+    await initDatabase();
+  } catch (error) {
+    console.error('Failed to start: could not initialise the database.');
+    console.error(error.message);
+    process.exit(1);
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server is running on port ${PORT}`);
+    console.log(`Frontend URL: ${FRONTEND_URL}`);
+    console.log(`Socket.IO server initialized`);
+  });
+}
+
+start();
 
