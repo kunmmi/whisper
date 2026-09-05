@@ -1,95 +1,68 @@
-# 🚀 Quick Deployment Guide
+# Deploying whisper
 
-## Ready to Deploy!
+Two services from one repo: `backend` and `frontend`. Each is deployed with its own **Root Directory** setting — do not deploy the repo root, it holds no application code.
 
-Your Whisper chat app is now configured for production deployment. Here's the fastest way to get it live:
+Deploy the backend first; the frontend needs its URL.
 
----
+## 1. Backend
 
-## 🎯 Recommended: Railway (Easiest)
+Create a service from the repo with **Root Directory** = `backend`.
 
-### Deploy Backend:
-1. Go to [railway.app](https://railway.app) and sign up
-2. Click "New Project" → "Deploy from GitHub repo"
-3. Connect your repository
-4. Select the `backend` folder
-5. Add environment variables:
-   - `PORT` = `3000`
-   - `JWT_SECRET` = (generate with: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
-   - `NODE_ENV` = `production`
-   - `FRONTEND_URL` = (you'll update this after deploying frontend)
-6. Railway will auto-deploy! Note the backend URL (e.g., `https://whisper-backend.railway.app`)
+### Attach a volume first
 
-### Deploy Frontend:
-1. In Railway, click "New" → "GitHub Repo"
-2. Select the same repository
-3. Select the `frontend` folder
-4. Add environment variables:
-   - `VITE_API_URL` = `https://your-backend-url.railway.app/api`
-   - `VITE_SOCKET_URL` = `https://your-backend-url.railway.app`
-5. Set build command: `npm run build`
-6. Set output directory: `dist`
-7. Deploy!
+The database and uploaded media are files on disk, and a container's filesystem is wiped on every redeploy. Without a volume, **every account, message and upload is destroyed each time you deploy.**
 
-### Update Backend CORS:
-1. Go back to backend service in Railway
-2. Update `FRONTEND_URL` to your frontend URL
-3. Redeploy backend
+Add a volume with mount path `/data` before the first deploy.
 
----
+### Variables
 
-## 🌐 Alternative: Vercel (Frontend) + Railway (Backend)
+```
+PORT=3000
+NODE_ENV=production
+JWT_SECRET=<see below>
+DB_PATH=/data/database.sqlite
+UPLOAD_DIR=/data/uploads
+FRONTEND_URL=<set in step 3>
+```
 
-### Backend (Railway):
-Follow steps above for Railway backend deployment.
+Generate the secret:
 
-### Frontend (Vercel):
-1. Go to [vercel.com](https://vercel.com) and sign up
-2. Click "Add New Project"
-3. Import your GitHub repository
-4. Configure:
-   - **Framework Preset**: Vite
-   - **Root Directory**: `frontend`
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-5. Add environment variables:
-   - `VITE_API_URL` = `https://your-backend-url.railway.app/api`
-   - `VITE_SOCKET_URL` = `https://your-backend-url.railway.app`
-6. Deploy!
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
----
+Both storage paths are created on boot if missing, so an empty volume is fine.
 
-## ✅ Post-Deployment Checklist
+Note the backend's URL once it deploys.
 
-- [ ] Backend is accessible (check `/health` endpoint)
-- [ ] Frontend can connect to backend
-- [ ] WebSocket connections work
-- [ ] File uploads work
-- [ ] Test login/register
-- [ ] Test sending messages
-- [ ] Test real-time messaging
+## 2. Frontend
 
----
+Create a second service from the same repo with **Root Directory** = `frontend`.
 
-## 🔧 Troubleshooting
+```
+VITE_API_URL=<backend URL>/api
+VITE_SOCKET_URL=<backend URL>
+```
 
-**CORS Errors?**
-- Make sure `FRONTEND_URL` in backend matches your frontend domain exactly
-- Check that both URLs use HTTPS in production
+These are read at **build** time, not runtime — changing them later requires a rebuild, not just a restart.
 
-**WebSocket Not Working?**
-- Verify Socket.IO URL is correct
-- Check that your hosting platform supports WebSockets (Railway and Vercel do)
+The service builds with `npm run build` and serves `dist/` through `server.js`, a small Express static server that also handles client-side routing.
 
-**File Upload Issues?**
-- Check that `uploads` directory exists on server
-- Verify file size limits
+## 3. Point the backend back at the frontend
 
----
+Return to the backend and set `FRONTEND_URL` to the frontend's URL.
 
-## 🎉 You're Live!
+This is not optional. It is the allowed origin for both CORS and Socket.IO, and until it matches, the browser rejects every API call and the socket never connects — the app loads but nothing works.
 
-Once deployed, share your app URL and start chatting! 🚀
+## Verifying
 
-For detailed instructions, see `DEPLOYMENT_GUIDE.md`
+- `GET <backend URL>/health` returns 200
+- Register an account, then reload — if it persists, the volume is working
+- Send a message from two browsers to confirm the socket is connected
+- Upload an image, then **redeploy the backend** and check the image still loads. This is the real test of the volume; the failure it catches is silent until users lose data.
 
+## Other platforms
+
+`backend/render.yaml` describes the backend for Render. It does not declare a disk — add one and set `DB_PATH` and `UPLOAD_DIR` to it, or you have the same data-loss problem.
+
+Any static host can serve the frontend, as long as it builds from `frontend/` and rewrites unknown routes to `index.html`.
