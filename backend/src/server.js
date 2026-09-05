@@ -11,6 +11,7 @@ const cors = require('cors');
 const path = require('path');
 const multer = require('multer');
 const db = require('./config/database');
+const { uploadsDir } = require('./config/storage');
 const { initDatabase } = require('./models/initDb');
 
 // Initialize database tables
@@ -43,8 +44,8 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve static files from uploads directory
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// Serve static files from uploads directory (a volume mount in production)
+app.use('/uploads', express.static(uploadsDir));
 
 // Import routes
 const authRoutes = require('./routes/authRoutes');
