@@ -17,7 +17,7 @@ const onlineUsers = new Set(); // userId -> online status
  * Initialize Socket.IO with event handlers
  * @param {Server} io - Socket.IO server instance
  */
-async function initializeSocket(io) {
+function initializeSocket(io) {
   // Socket authentication middleware
   io.use((socket, next) => {
     try {
@@ -300,7 +300,7 @@ async function initializeSocket(io) {
  * @param {number} userId - User ID
  * @returns {boolean} True if user is online
  */
-async function isUserOnline(userId) {
+function isUserOnline(userId) {
   return onlineUsers.has(userId);
 }
 
@@ -308,7 +308,7 @@ async function isUserOnline(userId) {
  * Get all online user IDs
  * @returns {Array} Array of online user IDs
  */
-async function getOnlineUsers() {
+function getOnlineUsers() {
   return Array.from(onlineUsers);
 }
 
